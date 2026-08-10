@@ -29,6 +29,13 @@ export default function StudentLayout() {
         name="practice"
         options={{
           title: '练习',
+          tabBarIcon: ({ color, size }) => <Ionicons name="school" color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="competitions"
+        options={{
+          title: '竞赛',
           tabBarIcon: ({ color, size }) => <Ionicons name="trophy" color={color} size={size} />,
         }}
       />

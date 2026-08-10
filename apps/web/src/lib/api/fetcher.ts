@@ -11,6 +11,10 @@ import type {
   ChallengeStreak,
   ChallengeSubmission,
   ClassroomMonitorData,
+  Competition,
+  CompetitionDetail,
+  CompetitionLeaderboard,
+  CompetitionSubmission,
   CorrectionStage,
   DailyChallenge,
   DailyQuote,
@@ -28,6 +32,8 @@ import type {
   ModelEssayImitation,
   ModelRouteItem,
   NotificationLog,
+  ParentBoundStudent,
+  ParentDashboardSummary,
   PeerReview,
   PeerReviewSummary,
   PeerReviewWeights,
@@ -1111,4 +1117,212 @@ export const fetcher = {
         >;
       }>
     >(`/api/teacher/model-essays/${id}/statistics`),
+
+  // ========== Feature F7: 写作竞赛与排行榜 ==========
+  listCompetitions: (params?: {
+    status?: string;
+    stage?: string;
+    page?: number;
+    pageSize?: number;
+  }) =>
+    request<
+      ApiResponse<{
+        list: CompetitionDetail[];
+        total: number;
+        page: number;
+        pageSize: number;
+      }>
+    >(
+      `/api/competitions?${new URLSearchParams({
+        ...(params?.status ? { status: params.status } : {}),
+        ...(params?.stage ? { stage: params.stage } : {}),
+        page: String(params?.page ?? 1),
+        pageSize: String(params?.pageSize ?? 10),
+      }).toString()}`,
+    ),
+
+  getCompetition: (id: string) =>
+    request<
+      ApiResponse<
+        CompetitionDetail & {
+          phase: Competition['status'];
+          submissionCount: number;
+          currentUserSubmission: CompetitionSubmission | null;
+        }
+      >
+    >(`/api/competitions/${id}`),
+
+  submitCompetition: (id: string, data: { title: string; content: string }) =>
+    request<ApiResponse<CompetitionSubmission>>(`/api/competitions/${id}/submit`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  voteCompetition: (id: string, submissionId: string) =>
+    request<ApiResponse<{ votes: number }>>(`/api/competitions/${id}/vote`, {
+      method: 'POST',
+      body: JSON.stringify({ submissionId }),
+    }),
+
+  getCompetitionLeaderboard: (id: string) =>
+    request<ApiResponse<CompetitionLeaderboard>>(`/api/competitions/${id}/leaderboard`),
+
+  listTeacherCompetitions: (params?: {
+    status?: string;
+    stage?: string;
+    page?: number;
+    pageSize?: number;
+  }) =>
+    request<
+      ApiResponse<{
+        list: Competition[];
+        total: number;
+        page: number;
+        pageSize: number;
+      }>
+    >(
+      `/api/teacher/competitions?${new URLSearchParams({
+        ...(params?.status ? { status: params.status } : {}),
+        ...(params?.stage ? { stage: params.stage } : {}),
+        page: String(params?.page ?? 1),
+        pageSize: String(params?.pageSize ?? 10),
+      }).toString()}`,
+    ),
+
+  createCompetition: (data: {
+    title: string;
+    description?: string;
+    coverImageUrl?: string;
+    stage: string;
+    topicType: string;
+    topicCategory?: string;
+    requirements: string;
+    wordLimitMin: number;
+    wordLimitMax: number;
+    startTime: string;
+    endTime: string;
+    votingStartTime: string;
+    votingEndTime: string;
+    isPublic?: boolean;
+    minParticipants?: number;
+    maxParticipants?: number;
+  }) =>
+    request<ApiResponse<Competition>>('/api/teacher/competitions', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  getTeacherCompetition: (id: string) =>
+    request<
+      ApiResponse<
+        Competition & {
+          phase: Competition['status'];
+          submissionCount: number;
+        }
+      >
+    >(`/api/teacher/competitions/${id}`),
+
+  updateCompetition: (
+    id: string,
+    data: Partial<{
+      title: string;
+      description?: string;
+      coverImageUrl?: string;
+      stage: string;
+      topicType: string;
+      topicCategory?: string;
+      requirements: string;
+      wordLimitMin: number;
+      wordLimitMax: number;
+      startTime: string;
+      endTime: string;
+      votingStartTime: string;
+      votingEndTime: string;
+      isPublic?: boolean;
+      minParticipants?: number;
+      maxParticipants?: number;
+    }>,
+  ) =>
+    request<ApiResponse<Competition>>(`/api/teacher/competitions/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+
+  deleteCompetition: (id: string) =>
+    request<ApiResponse<null>>(`/api/teacher/competitions/${id}`, { method: 'DELETE' }),
+
+  publishCompetition: (id: string) =>
+    request<ApiResponse<Competition>>(`/api/teacher/competitions/${id}/publish`, {
+      method: 'POST',
+    }),
+
+  startCompetitionVoting: (id: string) =>
+    request<ApiResponse<Competition>>(`/api/teacher/competitions/${id}/start-voting`, {
+      method: 'POST',
+    }),
+
+  closeCompetition: (id: string) =>
+    request<ApiResponse<Competition>>(`/api/teacher/competitions/${id}/close`, {
+      method: 'POST',
+    }),
+
+  getTeacherCompetitionSubmissions: (id: string, params?: { status?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.status) query.set('status', params.status);
+    const qs = query.toString();
+    return request<
+      ApiResponse<
+        Array<
+          CompetitionSubmission & {
+            student?: { id: string; name: string };
+          }
+        >
+      >
+    >(`/api/teacher/competitions/${id}/submissions${qs ? `?${qs}` : ''}`);
+  },
+
+  scoreCompetitionSubmission: (id: string, submissionId: string, score: number) =>
+    request<ApiResponse<CompetitionSubmission>>(`/api/teacher/competitions/${id}/score`, {
+      method: 'POST',
+      body: JSON.stringify({ submissionId, score }),
+    }),
+
+  approveCompetitionSubmission: (
+    id: string,
+    submissionId: string,
+    status: 'approved' | 'disqualified',
+  ) =>
+    request<ApiResponse<CompetitionSubmission>>(
+      `/api/teacher/competitions/${id}/approve-submission`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ submissionId, status }),
+      },
+    ),
+
+  // Parent dashboard
+  registerParent: (data: {
+    email: string;
+    password: string;
+    name: string;
+    studentNo: string;
+    relationLabel?: string;
+  }) =>
+    request<ApiResponse<{ parentId: string }>>('/api/parent/register', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  getParentBindings: () => request<ApiResponse<ParentBoundStudent[]>>('/api/parent/bindings'),
+
+  bindParentStudent: (data: { studentNo: string; relationLabel?: string }) =>
+    request<ApiResponse<{ bindingId: string }>>('/api/parent/bindings', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  unbindParentStudent: (bindingId: string) =>
+    request<ApiResponse<null>>(`/api/parent/bindings/${bindingId}`, { method: 'DELETE' }),
+
+  getParentDashboard: () => request<ApiResponse<ParentDashboardSummary>>('/api/parent/dashboard'),
 };

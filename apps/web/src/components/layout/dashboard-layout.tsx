@@ -22,6 +22,7 @@ import {
   Settings,
   Sparkles,
   Target,
+  Trophy,
   Users,
   X,
 } from 'lucide-react';
@@ -135,6 +136,12 @@ const navItems: NavItem[] = [
     roles: [UserRole.TEACHER, UserRole.SCHOOL_ADMIN, UserRole.SUPER_ADMIN],
   },
   {
+    href: '/teacher/competitions',
+    label: '写作竞赛',
+    icon: <Trophy className="w-4 h-4" />,
+    roles: [UserRole.TEACHER, UserRole.SCHOOL_ADMIN, UserRole.SUPER_ADMIN],
+  },
+  {
     href: '/student/dashboard',
     label: '学习首页',
     icon: <LayoutDashboard className="w-4 h-4" />,
@@ -195,6 +202,12 @@ const navItems: NavItem[] = [
     roles: [UserRole.STUDENT],
   },
   {
+    href: '/student/competitions',
+    label: '写作竞赛',
+    icon: <Trophy className="w-4 h-4" />,
+    roles: [UserRole.STUDENT],
+  },
+  {
     href: '/student/progress',
     label: '成长报告',
     icon: <BarChart3 className="w-4 h-4" />,
@@ -207,6 +220,7 @@ const roleLabels: Record<UserRoleType, string> = {
   [UserRole.SCHOOL_ADMIN]: '学校管理员',
   [UserRole.TEACHER]: '教师',
   [UserRole.STUDENT]: '学生',
+  [UserRole.PARENT]: '家长',
 };
 
 interface DashboardLayoutProps {

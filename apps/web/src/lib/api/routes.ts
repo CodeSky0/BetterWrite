@@ -40,6 +40,7 @@ import {
   modelEssayImitations,
   modelRoutes,
   notificationLogs,
+  parentStudentBindings,
   peerReviews,
   practiceExercises,
   questionBank,
@@ -95,6 +96,9 @@ import type {
   ErrorBookGroup,
   EssayDraft,
   ModelRouteItem,
+  ParentBoundStudent,
+  ParentDashboardStudent,
+  ParentDashboardSummary,
   PeerReviewStatusValue,
   PracticeExercise,
   QuestionBankItem,
@@ -113,13 +117,30 @@ import { API_CONFIG_UPDATED_CHANNEL } from '@betterwrite/shared/queue';
 import { performOcr } from '@betterwrite/worker';
 import { zValidator } from '@hono/zod-validator';
 import bcrypt from 'bcryptjs';
-import { type SQL, and, count, desc, eq, gt, gte, inArray, lt, lte, sql } from 'drizzle-orm';
+import {
+  type SQL,
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  lte,
+  sql,
+} from 'drizzle-orm';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { getAiRouter, invalidateAiRouterCache } from '../ai/router';
 import { memoizeAsync } from './cache';
+import {
+  studentApp as competitionStudentApp,
+  teacherApp as competitionTeacherApp,
+} from './competition-routes';
 import { authMiddleware, hashToken, requireRole } from './middleware';
 import type { AuthVariables } from './middleware';
 import { addCorrectionJob, addModelEssayImitationCorrectionJob, correctionQueue } from './queue';
@@ -8957,6 +8978,325 @@ function average(values: (number | null)[]): number | null {
   if (nums.length === 0) return null;
   return Math.round(nums.reduce((a, b) => a + b, 0) / nums.length);
 }
+
+// ========== F7 写作竞赛与排行榜 ==========
+app.route('/competitions', competitionStudentApp);
+app.route('/teacher/competitions', competitionTeacherApp);
+
+// ========== F6 家长看板 ==========
+
+const parentBindSchema = z.object({
+  studentNo: z.string().min(1).max(64),
+  relationLabel: z.string().max(32).optional(),
+});
+
+const parentRegisterSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6).max(128),
+  name: z.string().min(1).max(64),
+  studentNo: z.string().min(1).max(64),
+  relationLabel: z.string().max(32).optional(),
+});
+
+async function getParentBoundStudents(parentId: string): Promise<ParentBoundStudent[]> {
+  const bindings = await db.query.parentStudentBindings.findMany({
+    where: and(
+      eq(parentStudentBindings.parentId, parentId),
+      eq(parentStudentBindings.status, 'active'),
+    ),
+    with: {
+      student: {
+        columns: { id: true, name: true, studentNo: true, schoolId: true },
+        with: { school: { columns: { id: true, name: true } } },
+      },
+    },
+    orderBy: (t, { desc }) => [desc(t.createdAt)],
+  });
+  return bindings.map((b) => ({
+    bindingId: b.id,
+    studentId: b.student.id,
+    studentName: b.student.name,
+    studentNo: b.student.studentNo ?? null,
+    schoolName: b.student.school?.name ?? null,
+    relationLabel: b.relationLabel ?? null,
+    boundAt: b.createdAt,
+  }));
+}
+
+app.post(
+  '/parent/register',
+  rateLimit(5, 60_000),
+  zValidator('json', parentRegisterSchema),
+  async (c) => {
+    const body = c.req.valid('json');
+    routesLogger.info({ email: body.email }, '[API /parent/register]');
+
+    const student = await db.query.users.findFirst({
+      where: and(eq(users.studentNo, body.studentNo), eq(users.role, UserRole.STUDENT)),
+    });
+    if (!student) {
+      return c.json({ success: false, error: '未找到对应学生，请检查学号' }, 404);
+    }
+
+    const existing = await db.query.users.findFirst({ where: eq(users.email, body.email) });
+    if (existing) {
+      return c.json({ success: false, error: '该邮箱已被注册' }, 409);
+    }
+
+    const now = new Date().toISOString();
+    const parentId = randomUUID();
+    const passwordHash = await bcrypt.hash(body.password, 10);
+
+    await db.insert(users).values({
+      id: parentId,
+      email: body.email,
+      passwordHash,
+      name: body.name,
+      role: UserRole.PARENT,
+      schoolId: student.schoolId,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    await db.insert(parentStudentBindings).values({
+      id: randomUUID(),
+      parentId,
+      studentId: student.id,
+      boundBy: 'student_no',
+      status: 'active',
+      relationLabel: body.relationLabel ?? null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    return c.json({ success: true, data: { parentId } });
+  },
+);
+
+app.post(
+  '/parent/bindings',
+  rateLimit(10, 60_000),
+  authMiddleware,
+  requireRole(UserRole.PARENT),
+  zValidator('json', parentBindSchema),
+  async (c) => {
+    const user = c.get('user');
+    const body = c.req.valid('json');
+    routesLogger.info({ userId: user.id }, '[API /parent/bindings POST]');
+
+    const student = await db.query.users.findFirst({
+      where: and(eq(users.studentNo, body.studentNo), eq(users.role, UserRole.STUDENT)),
+    });
+    if (!student) {
+      return c.json({ success: false, error: '未找到对应学生，请检查学号' }, 404);
+    }
+
+    const existing = await db.query.parentStudentBindings.findFirst({
+      where: and(
+        eq(parentStudentBindings.parentId, user.id),
+        eq(parentStudentBindings.studentId, student.id),
+      ),
+    });
+    if (existing) {
+      if (existing.status === 'active') {
+        return c.json({ success: false, error: '已绑定该学生' }, 409);
+      }
+      await db
+        .update(parentStudentBindings)
+        .set({ status: 'active', updatedAt: new Date().toISOString() })
+        .where(eq(parentStudentBindings.id, existing.id));
+      return c.json({ success: true, data: { bindingId: existing.id } });
+    }
+
+    const bindingId = randomUUID();
+    const now = new Date().toISOString();
+    await db.insert(parentStudentBindings).values({
+      id: bindingId,
+      parentId: user.id,
+      studentId: student.id,
+      boundBy: 'student_no',
+      status: 'active',
+      relationLabel: body.relationLabel ?? null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    return c.json({ success: true, data: { bindingId } });
+  },
+);
+
+app.get(
+  '/parent/bindings',
+  rateLimit(30, 60_000),
+  authMiddleware,
+  requireRole(UserRole.PARENT),
+  async (c) => {
+    const user = c.get('user');
+    routesLogger.info({ userId: user.id }, '[API /parent/bindings GET]');
+    const list = await getParentBoundStudents(user.id);
+    return c.json({ success: true, data: list });
+  },
+);
+
+app.delete(
+  '/parent/bindings/:id',
+  rateLimit(10, 60_000),
+  authMiddleware,
+  requireRole(UserRole.PARENT),
+  async (c) => {
+    const user = c.get('user');
+    const id = c.req.param('id');
+    routesLogger.info({ userId: user.id, bindingId: id }, '[API /parent/bindings/:id DELETE]');
+
+    const binding = await db.query.parentStudentBindings.findFirst({
+      where: eq(parentStudentBindings.id, id),
+    });
+    if (!binding || binding.parentId !== user.id) {
+      return c.json({ success: false, error: '绑定记录不存在' }, 404);
+    }
+
+    await db
+      .update(parentStudentBindings)
+      .set({ status: 'revoked', updatedAt: new Date().toISOString() })
+      .where(eq(parentStudentBindings.id, id));
+    return c.json({ success: true });
+  },
+);
+
+app.get(
+  '/parent/dashboard',
+  rateLimit(30, 60_000),
+  authMiddleware,
+  requireRole(UserRole.PARENT),
+  async (c) => {
+    const user = c.get('user');
+    routesLogger.info({ userId: user.id }, '[API /parent/dashboard]');
+
+    const bindings = await db.query.parentStudentBindings.findMany({
+      where: and(
+        eq(parentStudentBindings.parentId, user.id),
+        eq(parentStudentBindings.status, 'active'),
+      ),
+      with: {
+        student: {
+          columns: { id: true, name: true, studentNo: true, schoolId: true },
+          with: { school: { columns: { id: true, name: true } } },
+        },
+      },
+    });
+
+    const twoWeeksAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+    const studentIds = bindings.map((b) => b.student.id);
+
+    const studentEssays = await db.query.essays.findMany({
+      where: and(inArray(essays.studentId, studentIds), gte(essays.submittedAt, twoWeeksAgo)),
+      columns: { id: true, studentId: true, totalScore: true, submittedAt: true },
+      orderBy: (e, { desc }) => [desc(e.submittedAt)],
+    });
+
+    const previousEssays = await db.query.essays.findMany({
+      where: and(
+        inArray(essays.studentId, studentIds),
+        gte(essays.submittedAt, new Date(Date.now() - 28 * 24 * 60 * 60 * 1000).toISOString()),
+        lt(essays.submittedAt, twoWeeksAgo),
+      ),
+      columns: { studentId: true, totalScore: true },
+    });
+
+    const pendingTasks = await db.query.essays.findMany({
+      where: and(
+        inArray(essays.studentId, studentIds),
+        eq(essays.status, 'pending'),
+        isNotNull(essays.taskId),
+      ),
+      columns: { id: true, studentId: true, taskId: true },
+    });
+
+    const studentErrorBooks = await db.query.errorBooks.findMany({
+      where: inArray(errorBooks.studentId, studentIds),
+      columns: { studentId: true, errorType: true },
+    });
+
+    const studentWeeklyReports = await db.query.weeklyReports.findMany({
+      where: inArray(weeklyReports.studentId, studentIds),
+      columns: { studentId: true, status: true },
+      orderBy: (w, { desc }) => [desc(w.createdAt)],
+    });
+
+    const essayByStudent = new Map<string, typeof studentEssays>();
+    const prevByStudent = new Map<string, typeof previousEssays>();
+    const pendingByStudent = new Map<string, number>();
+    const errorsByStudent = new Map<string, Map<string, number>>();
+    const weeklyByStudent = new Map<string, (typeof studentWeeklyReports)[number]>();
+
+    for (const essay of studentEssays) {
+      const list = essayByStudent.get(essay.studentId) ?? [];
+      list.push(essay);
+      essayByStudent.set(essay.studentId, list);
+    }
+    for (const essay of previousEssays) {
+      const list = prevByStudent.get(essay.studentId) ?? [];
+      list.push(essay);
+      prevByStudent.set(essay.studentId, list);
+    }
+    for (const task of pendingTasks) {
+      pendingByStudent.set(task.studentId, (pendingByStudent.get(task.studentId) ?? 0) + 1);
+    }
+    for (const eb of studentErrorBooks) {
+      const map = errorsByStudent.get(eb.studentId) ?? new Map<string, number>();
+      map.set(eb.errorType, (map.get(eb.errorType) ?? 0) + 1);
+      errorsByStudent.set(eb.studentId, map);
+    }
+    for (const report of studentWeeklyReports) {
+      if (!weeklyByStudent.has(report.studentId)) {
+        weeklyByStudent.set(report.studentId, report);
+      }
+    }
+
+    function averageScore(list: { totalScore: number | null }[]): number | null {
+      const scores = list.map((e) => e.totalScore).filter((s): s is number => s !== null);
+      if (scores.length === 0) return null;
+      return Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+    }
+
+    const students: ParentDashboardSummary['students'] = bindings.map((b) => {
+      const current = essayByStudent.get(b.student.id) ?? [];
+      const prev = prevByStudent.get(b.student.id) ?? [];
+      const currentAvg = averageScore(current);
+      const prevAvg = averageScore(prev);
+      const errorMap = errorsByStudent.get(b.student.id) ?? new Map<string, number>();
+      const topErrorTypes = Array.from(errorMap.entries())
+        .map(([type, count]) => ({ type, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 3);
+      const report = weeklyByStudent.get(b.student.id);
+
+      return {
+        studentId: b.student.id,
+        studentName: b.student.name,
+        studentNo: b.student.studentNo ?? null,
+        schoolName: b.student.school?.name ?? null,
+        relationLabel: b.relationLabel ?? null,
+        essaysSubmitted: current.length,
+        averageScore: currentAvg,
+        scoreChange: currentAvg !== null && prevAvg !== null ? currentAvg - prevAvg : null,
+        pendingTasks: pendingByStudent.get(b.student.id) ?? 0,
+        topErrorTypes,
+        weeklyReportStatus:
+          (report?.status as ParentDashboardStudent['weeklyReportStatus']) ?? 'none',
+      };
+    });
+
+    return c.json({
+      success: true,
+      data: {
+        students,
+        generatedAt: new Date().toISOString(),
+      } satisfies ParentDashboardSummary,
+    });
+  },
+);
 
 export type AppType = typeof app;
 

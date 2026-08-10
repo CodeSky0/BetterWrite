@@ -243,3 +243,36 @@ export const DefaultPeerReviewQuestions: Array<{ id: string; text: string }> = [
   { id: 'vocabulary', text: '有哪些值得学习的表达？' },
   { id: 'suggestion', text: '给作者一个具体的改进建议。' },
 ];
+
+// 竞赛状态
+export const CompetitionStatus = {
+  DRAFT: 'draft',
+  PUBLISHED: 'published',
+  VOTING: 'voting',
+  CLOSED: 'closed',
+} as const;
+
+export type CompetitionStatusValue = (typeof CompetitionStatus)[keyof typeof CompetitionStatus];
+
+export const CompetitionStatusLabels: Record<CompetitionStatusValue, string> = {
+  [CompetitionStatus.DRAFT]: '草稿',
+  [CompetitionStatus.PUBLISHED]: '进行中',
+  [CompetitionStatus.VOTING]: '投票中',
+  [CompetitionStatus.CLOSED]: '已结束',
+};
+
+// 竞赛提交状态
+export const CompetitionSubmissionStatus = {
+  SUBMITTED: 'submitted',
+  APPROVED: 'approved',
+  DISQUALIFIED: 'disqualified',
+} as const;
+
+export type CompetitionSubmissionStatusValue =
+  (typeof CompetitionSubmissionStatus)[keyof typeof CompetitionSubmissionStatus];
+
+export const CompetitionSubmissionStatusLabels: Record<CompetitionSubmissionStatusValue, string> = {
+  [CompetitionSubmissionStatus.SUBMITTED]: '已提交',
+  [CompetitionSubmissionStatus.APPROVED]: '已通过',
+  [CompetitionSubmissionStatus.DISQUALIFIED]: '已取消资格',
+};

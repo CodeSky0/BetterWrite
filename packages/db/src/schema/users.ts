@@ -3,11 +3,13 @@ import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { achievements } from './achievements.js';
 import { aiConversations } from './ai-conversations.js';
 import { apiTokens } from './api-tokens.js';
+import { competitionSubmissions, competitionVotes, competitions } from './competitions.js';
 import { challengeSubmissions } from './daily-challenges.js';
 import { deviceTokens } from './device-tokens.js';
 import { errorBooks } from './error-books.js';
 import { essayDrafts } from './essay-drafts.js';
 import { notificationLogs } from './notification-logs.js';
+import { parentStudentBindings } from './parent-accounts.js';
 import { peerReviews } from './peer-reviews.js';
 import { practiceExercises } from './practice-exercises.js';
 import { schools } from './schools.js';
@@ -56,4 +58,9 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   writingMaterials: many(writingMaterials),
   materialFavorites: many(studentMaterialFavorites),
   peerReviews: many(peerReviews),
+  createdCompetitions: many(competitions),
+  competitionSubmissions: many(competitionSubmissions),
+  competitionVotes: many(competitionVotes),
+  parentBindings: many(parentStudentBindings, { relationName: 'parentBindings' }),
+  studentBindings: many(parentStudentBindings, { relationName: 'studentBindings' }),
 }));

@@ -388,6 +388,87 @@ export interface ChallengeStreak {
   lastSubmittedDate: string | null;
 }
 
+// ========== 功能7: 写作竞赛与排行榜 ==========
+
+import type {
+  CompetitionStatusValue,
+  CompetitionSubmissionStatusValue,
+} from '../constants/features.js';
+
+export interface Competition {
+  id: string;
+  title: string;
+  description: string | null;
+  coverImageUrl: string | null;
+  stage: EducationStageValue;
+  topicType: string;
+  topicCategory: string | null;
+  requirements: string;
+  wordLimitMin: number;
+  wordLimitMax: number;
+  startTime: string;
+  endTime: string;
+  votingStartTime: string;
+  votingEndTime: string;
+  status: CompetitionStatusValue;
+  createdBy: string;
+  schoolId: string | null;
+  isPublic: boolean;
+  minParticipants: number | null;
+  maxParticipants: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CompetitionSubmission {
+  id: string;
+  competitionId: string;
+  studentId: string;
+  studentName?: string;
+  title: string | null;
+  content: string;
+  wordCount: number;
+  score: number | null;
+  scoreTier: string | null;
+  votes: number;
+  rank: number | null;
+  status: CompetitionSubmissionStatusValue;
+  submittedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CompetitionVote {
+  id: string;
+  submissionId: string;
+  voterId: string;
+  createdAt: string;
+}
+
+export interface CompetitionDetail extends Competition {
+  submissionCount: number;
+  currentUserSubmission: CompetitionSubmission | null;
+  hasVoted?: boolean;
+}
+
+export interface CompetitionLeaderboardEntry {
+  rank: number;
+  submissionId: string;
+  studentId: string;
+  studentName: string;
+  title: string | null;
+  score: number | null;
+  votes: number;
+  wordCount: number;
+}
+
+export interface CompetitionLeaderboard {
+  competitionId: string;
+  title: string;
+  entries: CompetitionLeaderboardEntry[];
+  generatedAt: string;
+}
+
 // ========== 功能11: 写作素材库 ==========
 
 export interface WritingMaterial {
@@ -481,4 +562,35 @@ export interface PeerReviewSummary {
   reviewCount: number;
   averageScore: number | null;
   dimensionAverages: Record<PeerReviewDimensionValue, number | null>;
+}
+
+// ========== 功能13: 家长看板 ==========
+
+export interface ParentBoundStudent {
+  bindingId: string;
+  studentId: string;
+  studentName: string;
+  studentNo: string | null;
+  schoolName: string | null;
+  relationLabel: string | null;
+  boundAt: string;
+}
+
+export interface ParentDashboardStudent {
+  studentId: string;
+  studentName: string;
+  studentNo: string | null;
+  schoolName: string | null;
+  relationLabel: string | null;
+  essaysSubmitted: number;
+  averageScore: number | null;
+  scoreChange: number | null;
+  topErrorTypes: Array<{ type: string; count: number }>;
+  pendingTasks: number;
+  weeklyReportStatus: 'none' | 'pending' | 'generated' | 'failed';
+}
+
+export interface ParentDashboardSummary {
+  students: ParentDashboardStudent[];
+  generatedAt: string;
 }

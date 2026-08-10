@@ -1,4 +1,10 @@
 import type {
+  Competition,
+  CompetitionDetail,
+  CompetitionLeaderboard,
+  CompetitionSubmission,
+} from '@betterwrite/shared';
+import type {
   Achievement,
   AiAssistantResult,
   AiConversation,
@@ -540,4 +546,53 @@ export const fetcher = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+
+  // ========== Feature 7: Writing Competition & Leaderboard ==========
+  listCompetitions: (params?: {
+    status?: string;
+    stage?: string;
+    page?: number;
+    pageSize?: number;
+  }) =>
+    request<
+      ApiResponse<{
+        list: CompetitionDetail[];
+        total: number;
+        page: number;
+        pageSize: number;
+      }>
+    >(
+      `/api/competitions?${new URLSearchParams({
+        ...(params?.status ? { status: params.status } : {}),
+        ...(params?.stage ? { stage: params.stage } : {}),
+        page: String(params?.page ?? 1),
+        pageSize: String(params?.pageSize ?? 10),
+      }).toString()}`,
+    ),
+
+  getCompetition: (id: string) =>
+    request<
+      ApiResponse<
+        CompetitionDetail & {
+          phase: Competition['status'];
+          submissionCount: number;
+          currentUserSubmission: CompetitionSubmission | null;
+        }
+      >
+    >(`/api/competitions/${id}`),
+
+  submitCompetition: (id: string, data: { title: string; content: string }) =>
+    request<ApiResponse<CompetitionSubmission>>(`/api/competitions/${id}/submit`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  voteCompetition: (id: string, data: { submissionId: string }) =>
+    request<ApiResponse<{ votes: number }>>(`/api/competitions/${id}/vote`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  getCompetitionLeaderboard: (id: string) =>
+    request<ApiResponse<CompetitionLeaderboard>>(`/api/competitions/${id}/leaderboard`),
 };

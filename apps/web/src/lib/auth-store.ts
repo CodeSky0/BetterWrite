@@ -104,6 +104,8 @@ export function getDashboardPath(role: UserRoleType): string {
       return '/teacher/dashboard';
     case 'student':
       return '/student/dashboard';
+    case 'parent':
+      return '/parent/dashboard';
     default:
       return '/';
   }

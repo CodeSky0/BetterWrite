@@ -1,6 +1,7 @@
 import { relations } from 'drizzle-orm';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { classes } from './classes.js';
+import { competitions } from './competitions.js';
 import { users } from './users.js';
 
 export const schools = sqliteTable('schools', {
@@ -20,4 +21,5 @@ export const schools = sqliteTable('schools', {
 export const schoolsRelations = relations(schools, ({ many }) => ({
   users: many(users),
   classes: many(classes),
+  competitions: many(competitions),
 }));
